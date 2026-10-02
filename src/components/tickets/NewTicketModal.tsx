@@ -210,7 +210,7 @@ export const NewTicketModal: React.FC<NewTicketModalProps> = ({
         <div className="bg-[#0B2343] text-white px-6 py-4 flex items-center justify-between">
           <div>
             <h2 className="text-lg font-bold">Abertura de Novo Chamado SAC</h2>
-            <p className="text-xs text-slate-300">Geração automática de protocolo único SAC.2607.XXX</p>
+            <p className="text-xs text-slate-300">Protocolo automático SAC.AAMMNNN • sequência contínua por empresa</p>
           </div>
           <button 
             onClick={onClose}

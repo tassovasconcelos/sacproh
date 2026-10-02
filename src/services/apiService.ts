@@ -162,7 +162,10 @@ export const apiService = {
 
   async createTicket(ticketData: Omit<Ticket, 'id' | 'protocol' | 'createdAt' | 'updatedAt'>): Promise<Ticket> {
     const ym = new Date().toISOString().slice(2, 7).replace('-', '');
-    let protocol = `SAC.${ym}.${Date.now().toString().slice(-6)}`;
+    // Preview follows the same continuous sequence; production is assigned by the database.
+    const localMax = Math.max(0, ...localTickets.filter(t => t.tenantId === ticketData.tenantId)
+      .map(t => Number(t.protocol.match(/^SAC[.][0-9]{4}[.]?([0-9]+)$/)?.[1] || 0)));
+    const protocol = `SAC.${ym}${String(localMax + 1).padStart(3, '0')}`;
     
     const newTicket: Ticket = {
       ...ticketData,
@@ -176,11 +179,9 @@ export const apiService = {
 
     if (isSupabaseConfigured) {
       try {
-        const { data: generatedProtocol } = await supabase.rpc('generate_ticket_protocol', { p_tenant_id: ticketData.tenantId });
-        if (generatedProtocol) protocol = generatedProtocol;
         const { data, error } = await supabase.from('tickets').insert([{
           tenant_id: ticketData.tenantId,
-          protocol,
+          // The INSERT trigger assigns the protocol atomically, without a browser fallback.
           unit_id: ticketData.unitId,
           customer_id: ticketData.customerId,
           seller_name: ticketData.sellerName || null,
