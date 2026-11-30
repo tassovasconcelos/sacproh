@@ -5,6 +5,7 @@ import {
   mockTickets, mockCustomers, mockProducts, mockQualityPlans, mockTechnicalCases, mockLogisticsCases, mockAuditLogs, mockUsers, mockServiceOrders 
 } from '../lib/mockData';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { requestPasswordRecovery } from '../lib/passwordRecovery';
 
 const authenticatedJsonHeaders = async (): Promise<Record<string, string>> => {
   const { data } = await supabase.auth.getSession();
@@ -502,12 +503,8 @@ export const apiService = {
   },
 
   async sendPasswordReset(email: string): Promise<void> {
-    const redirectTo = `${window.location.origin}/sacproh/`;
-    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo });
-    if (error) {
-      if (/rate limit|too many/i.test(error.message)) throw new Error('Usuário cadastrado, mas o limite temporário de e-mails do Supabase foi atingido. Aguarde antes de reenviar ou configure um servidor SMTP próprio.');
-      throw new Error(`Não foi possível enviar o e-mail: ${error.message}`);
-    }
+    await requestPasswordRecovery(email, window.location.href, (address, options) =>
+      supabase.auth.resetPasswordForEmail(address, options));
   },
 
   async updateUser(userId: string, updateData: Partial<UserProfile>): Promise<UserProfile | null> {

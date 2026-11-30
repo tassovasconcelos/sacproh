@@ -31,7 +31,7 @@ import {
 } from './types';
 import { mockTenants, mockCustomers, mockProducts } from './lib/mockData';
 import { apiService } from './services/apiService';
-import { supabase } from './lib/supabase';
+import { supabase, passwordRecoveryRedirect } from './lib/supabase';
 import { usageAnalytics } from './services/usageAnalytics';
 
 export default function App() {
@@ -145,6 +145,7 @@ export default function App() {
 
   useEffect(() => {
     const restoreSession = async () => {
+      if (passwordRecoveryRedirect) return; // Finish defining the password before opening the workspace.
       const { data } = await supabase.auth.getSession();
       if (!data.session?.user) return;
       const profile = await apiService.getCurrentProfile(data.session.user.id);

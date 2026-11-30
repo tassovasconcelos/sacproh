@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, Key, Mail, ShieldAlert, X } from 'lucide-react';
-import { isSupabaseConfigured, supabase } from '../../lib/supabase';
+import { isSupabaseConfigured, supabase, passwordRecoveryRedirect } from '../../lib/supabase';
 import { UserProfile } from '../../types';
+import { apiService } from '../../services/apiService';
 
 interface AdminLoginModalProps {
   isOpen: boolean;
@@ -15,9 +16,9 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ isOpen, onClos
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [mode, setMode] = useState<'login' | 'request-reset' | 'update-password'>('login');
+  const [mode, setMode] = useState<'login' | 'request-reset' | 'update-password'>(passwordRecoveryRedirect ? 'update-password' : 'login');
   const [passwordConfirmation, setPasswordConfirmation] = useState('');
-  const [recoveryActive, setRecoveryActive] = useState(false);
+  const [recoveryActive, setRecoveryActive] = useState(passwordRecoveryRedirect);
 
   useEffect(() => {
     const { data } = supabase.auth.onAuthStateChange((event) => {
@@ -43,17 +44,14 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ isOpen, onClos
       setIsSubmitting(true);
       setErrorMsg('');
       setSuccessMsg('');
-      const redirectTo = `${window.location.origin}${window.location.pathname}`;
-      const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo });
-      setIsSubmitting(false);
-      if (error) {
-        const isRateLimited = error.message.toLowerCase().includes('rate limit');
-        setErrorMsg(isRateLimited
-          ? 'Muitas solicitações foram feitas. Aguarde alguns minutos e tente novamente.'
-          : `Não foi possível enviar o acesso: ${error.message}`);
-        return;
+      try {
+        await apiService.sendPasswordReset(email);
+        setSuccessMsg('Se o e-mail estiver cadastrado, você receberá um link para definir ou recuperar sua senha. Verifique também o spam.');
+      } catch (error) {
+        setErrorMsg(error instanceof Error ? error.message : 'Não foi possível solicitar o acesso. Tente novamente.');
+      } finally {
+        setIsSubmitting(false);
       }
-      setSuccessMsg('Se o e-mail estiver cadastrado, você receberá um link para definir ou recuperar sua senha.');
       return;
     }
 
@@ -68,18 +66,23 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ isOpen, onClos
       }
       setIsSubmitting(true);
       setErrorMsg('');
-      const { error } = await supabase.auth.updateUser({ password });
-      setIsSubmitting(false);
-      if (error) {
-        setErrorMsg('Não foi possível atualizar a senha. Solicite um novo link.');
-        return;
+      try {
+        const { error } = await supabase.auth.updateUser({ password });
+        if (error) {
+          setErrorMsg('Não foi possível atualizar a senha. Verifique a conexão ou solicite um novo link.');
+          return;
+        }
+        setSuccessMsg('Senha atualizada. Entre novamente com seu e-mail e a nova senha.');
+        setPassword('');
+        setPasswordConfirmation('');
+        setMode('login');
+        setRecoveryActive(false);
+        await supabase.auth.signOut({ scope: 'local' });
+      } catch {
+        setErrorMsg('Não foi possível conectar ao serviço para salvar a senha. Tente novamente.');
+      } finally {
+        setIsSubmitting(false);
       }
-      setSuccessMsg('Senha atualizada. Entre novamente com seu e-mail e a nova senha.');
-      setPassword('');
-      setPasswordConfirmation('');
-      setMode('login');
-      setRecoveryActive(false);
-      await supabase.auth.signOut({ scope: 'local' });
       return;
     }
 

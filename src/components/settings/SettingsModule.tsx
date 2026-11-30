@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   Building2, ShieldCheck, Users, Clock, History, Check, Lock, Key, 
   Trash2, AlertTriangle, UserPlus, Edit3, Search, UploadCloud, RefreshCw, X 
@@ -7,6 +7,7 @@ import { Tenant, UserProfile, UserRole } from '../../types';
 import { SpreadsheetImporter } from '../import/SpreadsheetImporter';
 import { apiService } from '../../services/apiService';
 import { BrandingSettings } from './BrandingSettings';
+import { PasswordRecoveryError, RECOVERY_COOLDOWN_MS } from '../../lib/passwordRecovery';
 
 interface SettingsModuleProps {
   tenants: Tenant[];
@@ -48,15 +49,27 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
   const [passwordSendingTo, setPasswordSendingTo] = useState('');
   const [passwordCooldowns, setPasswordCooldowns] = useState<Record<string,number>>({});
 
+  const [clock, setClock] = useState(Date.now());
+  useEffect(() => {
+    if (!Object.values<number>(passwordCooldowns).some(until => until > Date.now())) return;
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setClock(now);
+      if (!Object.values<number>(passwordCooldowns).some(until => until > now)) window.clearInterval(timer);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [passwordCooldowns]);
+
   const sendPasswordEmail = async (email: string) => {
-    if ((passwordCooldowns[email] || 0) > Date.now()) return;
+    if (passwordSendingTo || (passwordCooldowns[email] || 0) > Date.now()) return;
     setPasswordSendingTo(email); setUserMessage('');
     try {
       await apiService.sendPasswordReset(email);
-      setPasswordCooldowns(previous=>({...previous,[email]:Date.now()+60*60*1000}));
-      setUserMessage(`E-mail de definição de senha enviado para ${email}. Novo envio ficará disponível em 1 hora.`);
+      setPasswordCooldowns(previous=>({...previous,[email]:Date.now()+RECOVERY_COOLDOWN_MS}));
+      setUserMessage(`Solicitação de recuperação aceita para ${email}. Oriente a pessoa a verificar a caixa de entrada e o spam. Novo envio em 60 segundos.`);
     } catch(error) {
-      setPasswordCooldowns(previous=>({...previous,[email]:Date.now()+10*60*1000}));
+      const retryAfterMs = error instanceof PasswordRecoveryError ? error.retryAfterMs : 0;
+      setPasswordCooldowns(previous=>({...previous,[email]:retryAfterMs ? Date.now()+retryAfterMs : 0}));
       setUserMessage(error instanceof Error?error.message:'Falha no envio.');
     } finally { setPasswordSendingTo(''); }
   };
@@ -200,7 +213,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
           {/* TAB 1: USERS & PROFILES MANAGEMENT */}
           {activeTab === 'users' && (
             <div className="space-y-4">
-              {userMessage && <div className="p-3 bg-blue-50 border border-blue-200 text-blue-800 rounded-lg font-semibold">{userMessage}</div>}
+              {userMessage && <div role="status" aria-live="polite" className="p-3 bg-blue-50 border border-blue-200 text-blue-800 rounded-lg font-semibold">{userMessage}</div>}
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                 <div className="relative flex-1 max-w-md w-full">
                   <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
@@ -258,9 +271,9 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                             <Edit3 className="w-3.5 h-3.5" />
                             <span>Editar Perfil</span>
                           </button>
-                          <button type="button" disabled={passwordSendingTo===u.email || (passwordCooldowns[u.email]||0)>Date.now()} onClick={()=>sendPasswordEmail(u.email)}
+                          <button type="button" disabled={Boolean(passwordSendingTo) || (passwordCooldowns[u.email]||0)>clock} onClick={()=>sendPasswordEmail(u.email)}
                             className="p-1.5 bg-blue-50 hover:bg-blue-100 text-[#145EDB] rounded-lg font-bold inline-flex items-center space-x-1 disabled:opacity-50 disabled:cursor-not-allowed">
-                            <Key className="w-3.5 h-3.5" /><span>{passwordSendingTo===u.email?'Enviando...':(passwordCooldowns[u.email]||0)>Date.now()?'Aguardar':'Enviar senha'}</span>
+                            <Key className="w-3.5 h-3.5" /><span>{passwordSendingTo===u.email?'Enviando...':(passwordCooldowns[u.email]||0)>clock?`Aguardar ${Math.ceil((passwordCooldowns[u.email]-clock)/1000)}s`:'Enviar link de acesso'}</span>
                           </button>
                         </td>
                       </tr>
